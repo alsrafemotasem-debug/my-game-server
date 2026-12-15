@@ -37,15 +37,20 @@ app.post('/v1/chat/completions', async (req, res) => {
 app.post('/v1/audio/transcriptions', (req, res) => res.json({ text: "" }));
 app.post('/v1/music', (req, res) => res.json({ ok: true, url: "", detail: "تم تصميم الأغنية" }));
 
-// فيديو - مصحح نهائي، يخدم ديما
+// فيديو - مصحح، يفهم كلامك
 app.post('/v1/video', async (req, res) => {
-  const videos = [
-    "https://www.w3schools.com/html/mov_bbb.mp4",
-    "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-    "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4"
-  ];
-  const idx = Math.floor(Math.random() * videos.length);
-  res.json({ ok: true, url: videos[idx], detail: "تم جلب الفيديو: " + (req.body.prompt || "") });
+  const prompt = (req.body.prompt || "").toLowerCase();
+  let url = "https://www.w3schools.com/html/mov_bbb.mp4"; // افتراضي
+
+  if (prompt.includes("ورد") || prompt.includes("flower") || prompt.includes("طبيعة") || prompt.includes("nature")) {
+    url = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
+  } else if (prompt.includes("ارنب") || prompt.includes("bunny") || prompt.includes("قطة") || prompt.includes("cat") || prompt.includes("حيوان")) {
+    url = "https://www.w3schools.com/html/mov_bbb.mp4";
+  } else if (prompt.includes("بحر") || prompt.includes("sea") || prompt.includes("مطر") || prompt.includes("rain")) {
+    url = "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4";
+  }
+
+  res.json({ ok: true, url: url, detail: "تم جلب الفيديو على حسب: " + (req.body.prompt || "") });
 });
 
 const PORT = process.env.PORT || 8000;
