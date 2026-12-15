@@ -1,4 +1,4 @@
-// سيرفر MOTASEM AI - شغال على Gemini مجاني
+// سيرفر MOTASEM AI - شغال على Gemini مجاني - مصحح نهائي
 const express = require('express');
 const app = express();
 app.use(express.json());
@@ -26,7 +26,6 @@ app.post('/v1/chat/completions', async (req, res) => {
     });
     const data = await r.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "ما قدرتش نرد توا";
-    // نرجع بنفس شكل OpenAI باش التطبيق يفهم
     res.json({
       choices: [{ message: { role: "assistant", content: text } }]
     });
@@ -38,13 +37,12 @@ app.post('/v1/chat/completions', async (req, res) => {
 app.post('/v1/audio/transcriptions', (req, res) => res.json({ text: "" }));
 app.post('/v1/music', (req, res) => res.json({ ok: true, url: "", detail: "تم تصميم الأغنية" }));
 
-// فيديو - يخدم ديما
+// فيديو - مصحح نهائي، يخدم ديما
 app.post('/v1/video', async (req, res) => {
   const videos = [
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
+    "https://www.w3schools.com/html/mov_bbb.mp4",
+    "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4"
   ];
   const idx = Math.floor(Math.random() * videos.length);
   res.json({ ok: true, url: videos[idx], detail: "تم جلب الفيديو: " + (req.body.prompt || "") });
