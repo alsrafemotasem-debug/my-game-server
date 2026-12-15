@@ -33,6 +33,28 @@ app.post('/apikeys', (req, res) => {
   res.json({ key: "sk-motasem-demo-123" });
 });
 
+// الدردشة - تحويل لـ Groq
+app.post('/v1/chat/completions', async (req, res) => {
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + GROQ_API_KEY
+      },
+      body: JSON.stringify(req.body)
+    });
+    const data = await r.json();
+    res.status(r.status).json(data);
+  } catch (e) {
+    res.status(500).json({ error: { message: String(e) } });
+  }
+});
+
+app.post('/v1/audio/transcriptions', (req, res) => {
+  res.json({ text: "" });
+});
+
 app.post('/v1/music', (req, res) => {
   res.json({ ok: true, url: "", detail: "تم تصميم الأغنية: " + (req.body.prompt || "") });
 });
