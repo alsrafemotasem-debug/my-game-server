@@ -1,4 +1,4 @@
-// سيرفر MOTASEM AI - فيديو حقيقي مجاني بلا مفتاح
+// سيرفر MOTASEM AI - فيديو حقيقي مجاني بلا مفتاح - مصحح
 const express = require('express');
 const app = express();
 app.use(express.json());
@@ -30,26 +30,27 @@ app.post('/v1/chat/completions', async (req, res) => {
 app.post('/v1/audio/transcriptions', (req, res) => res.json({ text: "" }));
 app.post('/v1/music', (req, res) => res.json({ ok: true, url: "", detail: "تم تصميم الأغنية" }));
 
-// فيديو حقيقي مجاني - بلا مفتاح
+// فيديو حقيقي مجاني - مصحح
 app.post('/v1/video', async (req, res) => {
   try {
     let prompt = req.body.prompt || "cat";
-    // ترجمة للكلمات الشائعة
     const map = { "قطة": "cat", "كلب": "dog", "بحر": "sea ocean", "طبيعة": "nature", "مدينة": "city", "سيارة": "car", "طيور": "birds", "مطر": "rain" };
     for (const k in map) prompt = prompt.replace(k, map[k]);
 
-    // نجيب فيديو من Wikimedia - مجاني بلا مفتاح
-    const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=filetype:video ' + encodeURIComponent(prompt) + '&gsrnamespace=6&gsrlimit=5&prop=imageinfo&iiprop=url&iiurlwidth=640&origin=*';
+    const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=filetype:video ' + encodeURIComponent(prompt) + '&gsrnamespace=6&gsrlimit=5&prop=imageinfo&iiprop=url&origin=*';
     const r = await fetch(url);
     const data = await r.json();
     const pages = data.query ? Object.values(data.query.pages) : [];
     const video = pages.find(p => p.imageinfo && p.imageinfo[0] && p.imageinfo[0].url);
 
     if (video) {
-      res.json({ ok: true, url: video.imageinfo[0].url, detail: "تم جلب الفيديو: " + prompt });
+      // الإصلاح: نستعمل Special:FilePath باش الرابط يخدم ديما
+      const title = video.title.replace("File:", "");
+      const finalUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(title);
+      res.json({ ok: true, url: finalUrl, detail: "تم جلب الفيديو: " + prompt });
     } else {
-      // لو ما لقاش، يجيب فيديو افتراضي لقطة
-      res.json({ ok: true, url: "https://upload.wikimedia.org/wikipedia/commons/c/c0/Cat_playing_with_a_laser_pointer_%28slow_motion%29.ogv", detail: "فيديو افتراضي" });
+      // فيديو افتراضي يخدم ديما
+      res.json({ ok: true, url: "https://commons.wikimedia.org/wiki/Special:FilePath/Cat_playing_with_a_laser_pointer_(slow_motion).ogv", detail: "فيديو افتراضي" });
     }
   } catch (e) {
     res.json({ ok: false, detail: String(e) });
