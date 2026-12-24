@@ -1,342 +1,128 @@
-
-const { WebSocketServer, WebSocket } = require("ws");
+const express = require("express");
 const http = require("http");
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
+const WebSocket = require("ws");
 
-// إعدادات الخادم
-const PORT = Number(process.env.PORT || 3000);
-const MAX_PLAYERS = Number(process.env.MAX_PLAYERS || 16);
-const DATA_FILE = path.join(__dirname, "accounts.json");
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-// بيانات الحسابات
-function loadAccounts() {
-    try {
-        if (fs.existsSync(DATA_FILE)) {
-            return JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-        }
-    } catch (error) {
-        console.error("Account loading error:", error.message);
-    }
-    return {};
-}
+// rooms: Map<roomName, Map<clientId, { ws, name }>>
+const rooms = new Map();
 
-let accounts = loadAccounts();
-
-function saveAccounts() {
-    try {
-        fs.writeFileSync(
-            DATA_FILE,
-            JSON.stringify(accounts, null, 2)
-        );
-    } catch (error) {
-        console.error("Account saving error:", error.message);
-    }
-}
-
-// بيانات اللاعبين
-const sessions = new Map();
-const players = new Map();
-
-let nextGuestId = 1000;
-
-function makeId() {
-    return crypto.randomUUID();
-}
-
-function send(ws, data) {
-    if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(data));
-    }
-}
-
-function broadcast(data, except = null) {
-    const message = JSON.stringify(data);
-
-    for (const client of wss.clients) {
-        if (
-            client !== except &&
-            client.readyState === WebSocket.OPEN
-        ) {
-            client.send(message);
-        }
-    }
-}
-
-function getPlayerList() {
-    return Array.from(players.values()).map(player => ({
-        id: player.id,
-        name: player.name,
-        role: player.role,
-        ready: player.ready,
-        position: player.position,
-        rotation: player.rotation,
-        health: player.health
-    }));
-}
-
-// HTTP Server
-const server = http.createServer((req, res) => {
-    res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8"
-    });
-
-    res.end(JSON.stringify({
-        status: "online",
-        game: "NIGHTMARE ONLINE",
-        players: players.size,
-        max_players: MAX_PLAYERS
-    }));
+app.get("/", (_req, res) => {
+  res.json({ ok: true, status: "running", rooms: rooms.size });
 });
 
-// WebSocket Server
-const wss = new WebSocketServer({ server });
+app.get("/rooms", (_req, res) => {
+  const list = [];
+  for (const [name, clients] of rooms.entries()) {
+    list.push({ name, players: clients.size });
+  }
+  res.json({ rooms: list });
+});
+
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+function broadcastToRoom(roomName, payload, excludeId = null) {
+  const clients = rooms.get(roomName);
+  if (!clients) return;
+  const raw = JSON.stringify(payload);
+  for (const [cid, info] of clients.entries()) {
+    if (cid !== excludeId && info.ws.readyState === WebSocket.OPEN) {
+      info.ws.send(raw);
+    }
+  }
+}
 
 wss.on("connection", (ws) => {
-    let currentPlayerId = null;
+  let clientId = "p_" + Math.floor(Math.random() * 1000000);
+  let currentRoom = null;
+  let clientName = "لاعب";
 
-    console.log("New connection");
+  ws.send(JSON.stringify({ type: "welcome", id: clientId }));
 
-    send(ws, {
-        type: "connected",
-        success: true,
-        game: "NIGHTMARE ONLINE",
-        max_players: MAX_PLAYERS
-    });
+  ws.on("message", (buffer) => {
+    let msg;
+    try {
+      msg = JSON.parse(buffer.toString());
+    } catch {
+      return;
+    }
 
-    ws.on("message", (raw) => {
-        let data;
+    if (msg.type === "join") {
+      clientId = msg.id || clientId;
+      clientName = msg.name || "لاعب";
+      currentRoom = (msg.room || "main").trim() || "main";
 
-        try {
-            data = JSON.parse(raw.toString());
-        } catch {
-            send(ws, {
-                type: "error",
-                message: "Invalid JSON"
-            });
-            return;
-        }
+      if (!rooms.has(currentRoom)) {
+        rooms.set(currentRoom, new Map());
+      }
+      rooms.get(currentRoom).set(clientId, { ws, name: clientName });
 
-        // تسجيل دخول ضيف
-        if (data.type === "guest_login") {
-            if (currentPlayerId) return;
+      broadcastToRoom(currentRoom, {
+        type: "system",
+        text: `${clientName} دخل الغرفة`
+      });
+    } else if (msg.type === "state" && currentRoom) {
+      broadcastToRoom(
+        currentRoom,
+        {
+          type: "state",
+          id: clientId,
+          name: clientName,
+          x: msg.x || 0,
+          y: msg.y || 0,
+          z: msg.z || 0,
+          ry: msg.ry || 0
+        },
+        clientId
+      );
+    } else if (msg.type === "chat" && currentRoom) {
+      broadcastToRoom(
+        currentRoom,
+        {
+          type: "chat",
+          id: clientId,
+          name: msg.name || clientName,
+          text: String(msg.text || "").slice(0, 200)
+        },
+        clientId
+      );
+    } else if (msg.type === "core" && currentRoom) {
+      broadcastToRoom(
+        currentRoom,
+        {
+          type: "core",
+          id: clientId,
+          core: msg.core || ""
+        },
+        clientId
+      );
+    } else if (msg.type === "leave") {
+      cleanup();
+    }
+  });
 
-            if (players.size >= MAX_PLAYERS) {
-                send(ws, {
-                    type: "error",
-                    message: "Server is full"
-                });
-                return;
-            }
+  function cleanup() {
+    if (!currentRoom) return;
+    const clients = rooms.get(currentRoom);
+    if (clients) {
+      clients.delete(clientId);
+      broadcastToRoom(currentRoom, { type: "leave", id: clientId });
+      broadcastToRoom(currentRoom, {
+        type: "system",
+        text: `${clientName} غادر الغرفة`
+      });
+      if (clients.size === 0) {
+        rooms.delete(currentRoom);
+      }
+    }
+    currentRoom = null;
+  }
 
-            const id = "GUEST-" + nextGuestId++;
-
-            const name =
-                String(data.name || "Guest").trim().slice(0, 20);
-
-            const player = {
-                id,
-                name: name || "Guest",
-                role: "survivor",
-                ready: false,
-                health: 100,
-                position: { x: 0, y: 0, z: 0 },
-                rotation: { x: 0, y: 0, z: 0 },
-                ws
-            };
-
-            players.set(id, player);
-            sessions.set(id, ws);
-            currentPlayerId = id;
-
-            send(ws, {
-                type: "login_success",
-                id,
-                name: player.name,
-                role: player.role,
-                players: getPlayerList()
-            });
-
-            broadcast({
-                type: "player_joined",
-                player: {
-                    id: player.id,
-                    name: player.name,
-                    role: player.role
-                },
-                players: getPlayerList()
-            }, ws);
-
-            console.log("Player joined:", player.name);
-            return;
-        }
-
-        // التأكد من تسجيل الدخول
-        if (!currentPlayerId) {
-            send(ws, {
-                type: "error",
-                message: "Please login first"
-            });
-            return;
-        }
-
-        const player = players.get(currentPlayerId);
-        if (!player) return;
-
-        // اختيار الدور
-        if (data.type === "select_role") {
-            if (
-                data.role !== "survivor" &&
-                data.role !== "monster"
-            ) return;
-
-            player.role = data.role;
-
-            broadcast({
-                type: "role_changed",
-                id: player.id,
-                role: player.role
-            });
-
-            return;
-        }
-
-        // حالة الاستعداد
-        if (data.type === "ready") {
-            player.ready = Boolean(data.value);
-
-            broadcast({
-                type: "player_ready",
-                id: player.id,
-                ready: player.ready
-            });
-
-            return;
-        }
-
-        // تحديث الحركة
-        if (data.type === "move") {
-            const position = data.position;
-            const rotation = data.rotation;
-
-            if (position &&
-                [position.x, position.y, position.z].every(Number.isFinite)) {
-                player.position = {
-                    x: position.x,
-                    y: position.y,
-                    z: position.z
-                };
-            }
-
-            if (rotation &&
-                [rotation.x, rotation.y, rotation.z].every(Number.isFinite)) {
-                player.rotation = {
-                    x: rotation.x,
-                    y: rotation.y,
-                    z: rotation.z
-                };
-            }
-
-            broadcast({
-                type: "player_moved",
-                id: player.id,
-                position: player.position,
-                rotation: player.rotation
-            }, ws);
-
-            return;
-        }
-
-        // إرسال رسالة
-        if (data.type === "chat") {
-            const message = String(data.message || "")
-                .trim()
-                .slice(0, 300);
-
-            if (!message) return;
-
-            broadcast({
-                type: "chat",
-                id: player.id,
-                name: player.name,
-                message
-            });
-
-            return;
-        }
-
-        // تحديث الصحة
-        if (data.type === "health") {
-            const health = Number(data.value);
-
-            if (!Number.isFinite(health)) return;
-
-            player.health = Math.max(0, Math.min(100, health));
-
-            broadcast({
-                type: "health",
-                id: player.id,
-                value: player.health
-            });
-
-            return;
-        }
-
-        // طلب قائمة اللاعبين
-        if (data.type === "get_players") {
-            send(ws, {
-                type: "players_list",
-                players: getPlayerList()
-            });
-            return;
-        }
-
-        // اختبار الاتصال
-        if (data.type === "ping") {
-            send(ws, {
-                type: "pong",
-                timestamp: Date.now()
-            });
-            return;
-        }
-
-        // مغادرة اللعبة
-        if (data.type === "leave") {
-            ws.close();
-        }
-    });
-
-    ws.on("close", () => {
-        if (!currentPlayerId) return;
-
-        const player = players.get(currentPlayerId);
-
-        players.delete(currentPlayerId);
-        sessions.delete(currentPlayerId);
-
-        if (player) {
-            broadcast({
-                type: "player_left",
-                id: currentPlayerId,
-                players: getPlayerList()
-            });
-
-            console.log("Player left:", player.name);
-        }
-    });
-
-    ws.on("error", (error) => {
-        console.error("WebSocket error:", error.message);
-    });
+  ws.on("close", cleanup);
 });
 
-// تشغيل الخادم
-server.listen(PORT, "0.0.0.0", () => {
-    console.log("--------------------------------");
-    console.log(" NIGHTMARE ONLINE SERVER");
-    console.log(" Port:", PORT);
-    console.log(" Maximum players:", MAX_PLAYERS);
-    console.log(" WebSocket: Ready");
-    console.log("--------------------------------");
+server.listen(PORT, () => {
+  console.log(`Game server running on port ${PORT}`);
 });
