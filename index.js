@@ -137,7 +137,7 @@ app.get("/auth/callback/google", async (req, res) => {
   if (!clientSecret) {
     return res.status(500).send("<h3>أضف GOOGLE_CLIENT_SECRET في إعدادات Environment على Render أولاً</h3>");
   }
-  const redirectUri = `${req.protocol}://${req.get("host")}/auth/callback/google`;
+  const redirectUri = `https://${req.get("host")}/auth/callback/google`;
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -152,7 +152,7 @@ app.get("/auth/callback/google", async (req, res) => {
     });
     const tokenData = await tokenRes.json();
     if (!tokenData.id_token && !tokenData.access_token) {
-      return res.status(401).send("<h3>فشل التحقق من حساب Google</h3>");
+      return res.status(401).send(`<h3>فشل التحقق من حساب Google: ${tokenData.error_description || tokenData.error || ""}</h3>`);
     }
     const tokenToCopy = tokenData.id_token || tokenData.access_token;
     res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>تم تسجيل الدخول</title><style>body{background:#0b1018;color:#fff;font-family:sans-serif;text-align:center;padding:30px}textarea{width:95%;height:110px;background:#151d2b;color:#6ef;border:1px solid #3af;border-radius:10px;padding:10px}button{background:#e53935;color:#fff;border:0;padding:12px 26px;border-radius:10px;font-size:16px;margin-top:12px}</style></head><body><h2>تم تسجيل الدخول بنجاح بحساب Google!</h2><p>انسخ هذا الرمز والصقه داخل خانة Token في اللعبة:</p><textarea id="t" readonly>${tokenToCopy}</textarea><br><button onclick="navigator.clipboard.writeText(document.getElementById('t').value);this.innerText='تم النسخ! ارجع للعبة'">نسخ الرمز</button></body></html>`);
