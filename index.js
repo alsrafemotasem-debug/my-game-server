@@ -11,7 +11,8 @@ app.use(express.json());
 const PORT = process.env.PORT || 3000;
 const DB_FILE = path.join(__dirname, "accounts.json");
 
-let db = { users: {} };
+// تحميل وحفظ الحسابات والتصنيفات
+let db = { users: {} }; // key: email lowercase -> { id, username, email, hash, salt, provider, xp, playerLevel, wins, bestStage }
 if (fs.existsSync(DB_FILE)) {
   try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
 }
@@ -19,6 +20,7 @@ function saveDb() {
   try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); } catch {}
 }
 
+// token -> email
 const sessions = new Map();
 
 function hashPassword(password, salt) {
@@ -44,48 +46,74 @@ function issueToken(email) {
   return token;
 }
 
+// حالة السيرفر
 app.get("/", (_req, res) => {
-  res.json({ ok: true, status: "running", rooms: rooms.size, accounts: Object.keys(db.users).length });
+  res.json({
+    ok: true,
+    status: "running",
+    rooms: rooms.size,
+    accounts: Object.keys(db.users).length
+  });
 });
 
+// إنشاء حساب جديد
 app.post("/auth/register", (req, res) => {
   const username = String(req.body.username || "").trim().slice(0, 24);
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
+
   if (!username || !email || password.length < 4) {
     return res.status(400).json({ ok: false, error: "املأ الاسم والبريد وكلمة مرور (4 أحرف على الأقل)" });
   }
   if (db.users[email]) {
     return res.status(409).json({ ok: false, error: "هذا البريد مسجّل مسبقاً" });
   }
+
   const salt = crypto.randomBytes(16).toString("hex");
   const hash = hashPassword(password, salt);
   const user = {
     id: "u_" + crypto.randomBytes(6).toString("hex"),
-    username, email, salt, hash, provider: "local",
-    xp: 0, playerLevel: 1, wins: 0, bestStage: 1
+    username,
+    email,
+    salt,
+    hash,
+    provider: "local",
+    xp: 0,
+    playerLevel: 1,
+    wins: 0,
+    bestStage: 1
   };
   db.users[email] = user;
   saveDb();
-  res.json({ ok: true, token: issueToken(email), user: publicUser(user) });
+
+  const token = issueToken(email);
+  res.json({ ok: true, token, user: publicUser(user) });
 });
 
+// تسجيل دخول
 app.post("/auth/login", (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const user = db.users[email];
-  if (!user || user.provider !== "local" || hashPassword(password, user.salt) !== user.hash) {
+  if (!user || user.provider !== "local") {
     return res.status(401).json({ ok: false, error: "البريد أو كلمة المرور غير صحيحة" });
   }
-  res.json({ ok: true, token: issueToken(email), user: publicUser(user) });
+  const hash = hashPassword(password, user.salt);
+  if (hash !== user.hash) {
+    return res.status(401).json({ ok: false, error: "البريد أو كلمة المرور غير صحيحة" });
+  }
+  const token = issueToken(email);
+  res.json({ ok: true, token, user: publicUser(user) });
 });
 
+// تسجيل دخول بـ Google عبر التحقق من التوكن
 app.post("/auth/oauth", async (req, res) => {
   const provider = String(req.body.provider || "").toLowerCase();
   const accessToken = String(req.body.token || "").trim();
-  if (!accessToken || (provider !== "google" && provider !== "facebook")) {
+  if (!accessToken || provider !== "google") {
     return res.status(400).json({ ok: false, error: "بيانات تسجيل غير صالحة" });
   }
+
   try {
     let profile = null;
     if (provider === "google") {
@@ -94,7 +122,7 @@ app.post("/auth/oauth", async (req, res) => {
         const d = await r.json();
         profile = { email: d.email, username: d.name || (d.email || "GooglePlayer").split("@")[0] };
       } else {
-        const r2 = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        const r2 = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo`, {
           headers: { Authorization: `Bearer ${accessToken}` }
         });
         if (r2.ok) {
@@ -102,31 +130,34 @@ app.post("/auth/oauth", async (req, res) => {
           profile = { email: d.email, username: d.name || "GooglePlayer" };
         }
       }
-    } else if (provider === "facebook") {
-      const r = await fetch(`https://graph.facebook.com/me?fields=id,name,email&access_token=${encodeURIComponent(accessToken)}`);
-      if (r.ok) {
-        const d = await r.json();
-        profile = { email: d.email || `fb_${d.id}@facebook.local`, username: d.name || "FBPlayer" };
-      }
     }
+
     if (!profile || !profile.email) {
       return res.status(401).json({ ok: false, error: "التوكن غير صالح أو منتهي الصلاحية" });
     }
+
     const email = String(profile.email).toLowerCase();
     if (!db.users[email]) {
       db.users[email] = {
         id: "u_" + crypto.randomBytes(6).toString("hex"),
         username: String(profile.username).slice(0, 24),
-        email, provider, xp: 0, playerLevel: 1, wins: 0, bestStage: 1
+        email,
+        provider,
+        xp: 0,
+        playerLevel: 1,
+        wins: 0,
+        bestStage: 1
       };
       saveDb();
     }
-    res.json({ ok: true, token: issueToken(email), user: publicUser(db.users[email]) });
-  } catch {
+    const token = issueToken(email);
+    res.json({ ok: true, token, user: publicUser(db.users[email]) });
+  } catch (e) {
     res.status(500).json({ ok: false, error: "خطأ أثناء التحقق من الحساب" });
   }
 });
 
+// صفحة الرجوع الحقيقية لـ Google OAuth (تقرأ المفاتيح من Render Environment Variables فقط)
 app.get("/auth/callback/google", async (req, res) => {
   const code = String(req.query.code || "");
   if (!code) {
@@ -161,8 +192,10 @@ app.get("/auth/callback/google", async (req, res) => {
   }
 });
 
+// تحديث XP ومستوى اللاعب ونتائجه
 app.post("/score", (req, res) => {
-  const email = sessions.get(String(req.body.token || ""));
+  const token = String(req.body.token || "");
+  const email = sessions.get(token);
   if (!email || !db.users[email]) {
     return res.status(401).json({ ok: false, error: "سجّل الدخول أولاً" });
   }
@@ -175,6 +208,7 @@ app.post("/score", (req, res) => {
   res.json({ ok: true, user: publicUser(u) });
 });
 
+// قائمة التصنيفات (أعلى 20 لاعب)
 app.get("/leaderboard", (_req, res) => {
   const list = Object.values(db.users)
     .map(publicUser)
@@ -183,12 +217,24 @@ app.get("/leaderboard", (_req, res) => {
   res.json({ ok: true, leaderboard: list });
 });
 
+// ======================================================
+// WebSocket غرف اللعب الأونلاين (6 لاعبين + 2 ذكاء اصطناعي + تحكم 1 بالذكاء)
+// ======================================================
+const MAX_PLAYERS = 6;
+const AI_COUNT = 2;
 const rooms = new Map();
 
 app.get("/rooms", (_req, res) => {
   const list = [];
   for (const [name, room] of rooms.entries()) {
-    list.push({ name, players: room.clients.size, level: room.level });
+    list.push({
+      name,
+      players: room.clients.size,
+      maxPlayers: MAX_PLAYERS,
+      aiCount: AI_COUNT,
+      level: room.level,
+      aiControlled: !!room.aiControllerId
+    });
   }
   res.json({ rooms: list });
 });
@@ -207,10 +253,23 @@ function broadcastToRoom(roomName, payload, excludeId = null) {
   }
 }
 
+function sendLobbyUpdate(roomName) {
+  const room = rooms.get(roomName);
+  if (!room) return;
+  broadcastToRoom(roomName, {
+    type: "lobby",
+    players: room.clients.size,
+    maxPlayers: MAX_PLAYERS,
+    aiCount: AI_COUNT,
+    aiControllerId: room.aiControllerId || ""
+  });
+}
+
 wss.on("connection", (ws) => {
   let clientId = "p_" + Math.floor(Math.random() * 1000000);
   let currentRoom = null;
   let clientName = "لاعب";
+
   ws.send(JSON.stringify({ type: "welcome", id: clientId }));
 
   ws.on("message", (buffer) => {
@@ -222,23 +281,74 @@ wss.on("connection", (ws) => {
       clientName = msg.name || "لاعب";
       currentRoom = (msg.room || "main").trim() || "main";
       const reqLevel = Math.max(1, Math.min(20, parseInt(msg.level || 1, 10) || 1));
-      if (!rooms.has(currentRoom)) rooms.set(currentRoom, { level: reqLevel, clients: new Map() });
+
+      if (!rooms.has(currentRoom)) {
+        rooms.set(currentRoom, { level: reqLevel, aiControllerId: "", clients: new Map() });
+      }
       const room = rooms.get(currentRoom);
+      if (!room.clients.has(clientId) && room.clients.size >= MAX_PLAYERS) {
+        ws.send(JSON.stringify({ type: "room_full", text: "الغرفة ممتلئة (الحد الأقصى 6 لاعبين)" }));
+        currentRoom = null;
+        return;
+      }
       room.clients.set(clientId, { ws, name: clientName });
+
       ws.send(JSON.stringify({ type: "level", level: room.level }));
-      broadcastToRoom(currentRoom, { type: "system", text: `${clientName} دخل الغرفة (المرحلة ${room.level})` });
+      sendLobbyUpdate(currentRoom);
+      broadcastToRoom(currentRoom, {
+        type: "system",
+        text: `${clientName} دخل الغرفة (${room.clients.size}/${MAX_PLAYERS} — المرحلة ${room.level})`
+      });
     } else if (msg.type === "state" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "state", id: clientId, name: clientName,
-        x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0
+        x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0,
+        skin: String(msg.skin || "classic")
       }, clientId);
+    } else if (msg.type === "ai_control" && currentRoom) {
+      const room = rooms.get(currentRoom);
+      if (!room) return;
+      const take = !!msg.take;
+      if (take) {
+        if (!room.aiControllerId || room.aiControllerId === clientId) {
+          room.aiControllerId = clientId;
+          sendLobbyUpdate(currentRoom);
+          broadcastToRoom(currentRoom, {
+            type: "system",
+            text: `${clientName} يتحكم الآن بأحد روبوتات الذكاء الاصطناعي!`
+          });
+        } else {
+          ws.send(JSON.stringify({
+            type: "system",
+            text: "لاعب آخر يتحكم بالذكاء الاصطناعي حالياً (الحد الأقصى 1 فقط)"
+          }));
+        }
+      } else if (room.aiControllerId === clientId) {
+        room.aiControllerId = "";
+        sendLobbyUpdate(currentRoom);
+        broadcastToRoom(currentRoom, {
+          type: "system",
+          text: `${clientName} ترك التحكم بالذكاء الاصطناعي`
+        });
+      }
+    } else if (msg.type === "ai_state" && currentRoom) {
+      const room = rooms.get(currentRoom);
+      if (room && room.aiControllerId === clientId) {
+        broadcastToRoom(currentRoom, {
+          type: "ai_state",
+          id: clientId,
+          x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0
+        }, clientId);
+      }
     } else if (msg.type === "chat" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "chat", id: clientId, name: msg.name || clientName,
         text: String(msg.text || "").slice(0, 200)
       }, clientId);
     } else if (msg.type === "core" && currentRoom) {
-      broadcastToRoom(currentRoom, { type: "core", id: clientId, core: msg.core || "" }, clientId);
+      broadcastToRoom(currentRoom, {
+        type: "core", id: clientId, core: msg.core || ""
+      }, clientId);
     } else if (msg.type === "level" && currentRoom) {
       const room = rooms.get(currentRoom);
       if (room) {
@@ -255,9 +365,11 @@ wss.on("connection", (ws) => {
     if (!currentRoom) return;
     const room = rooms.get(currentRoom);
     if (room) {
+      if (room.aiControllerId === clientId) room.aiControllerId = "";
       room.clients.delete(clientId);
       broadcastToRoom(currentRoom, { type: "leave", id: clientId });
       broadcastToRoom(currentRoom, { type: "system", text: `${clientName} غادر الغرفة` });
+      sendLobbyUpdate(currentRoom);
       if (room.clients.size === 0) rooms.delete(currentRoom);
     }
     currentRoom = null;
@@ -266,5 +378,5 @@ wss.on("connection", (ws) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Game server running on port ${PORT}`);
+  console.log(`FACTORY-7 server running on port ${PORT}`);
 });
