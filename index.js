@@ -198,7 +198,6 @@ app.get("/auth/callback/google", async (req, res) => {
   }
 });
 
-// تحديث XP ومستوى اللاعب ونتائجه
 app.post("/score", (req, res) => {
   const token = String(req.body.token || "");
   const email = sessions.get(token);
@@ -462,6 +461,14 @@ wss.on("connection", (ws) => {
         x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0,
         skin: String(msg.skin || "classic"),
         role: String(msg.role || "runner")
+      }, clientId);
+    } else if (msg.type === "laser" && currentRoom) {
+      broadcastToRoom(currentRoom, {
+        type: "laser",
+        id: clientId,
+        fx: msg.fx || 0, fy: msg.fy || 0, fz: msg.fz || 0,
+        tx: msg.tx || 0, ty: msg.ty || 0, tz: msg.tz || 0,
+        kind: String(msg.kind || "player")
       }, clientId);
     } else if (msg.type === "scream" && currentRoom) {
       broadcastToRoom(currentRoom, {
