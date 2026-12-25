@@ -36,7 +36,9 @@ function publicUser(u) {
     xp: u.xp || 0,
     playerLevel: u.playerLevel || 1,
     wins: u.wins || 0,
-    bestStage: u.bestStage || 1
+    bestStage: u.bestStage || 1,
+    mc: u.mc || 0,
+    ownedSkins: Array.isArray(u.ownedSkins) ? u.ownedSkins : ["classic"]
   };
 }
 
@@ -81,7 +83,9 @@ app.post("/auth/register", (req, res) => {
     xp: 0,
     playerLevel: 1,
     wins: 0,
-    bestStage: 1
+    bestStage: 1,
+    mc: 100,
+    ownedSkins: ["classic"]
   };
   db.users[email] = user;
   saveDb();
@@ -146,7 +150,9 @@ app.post("/auth/oauth", async (req, res) => {
         xp: 0,
         playerLevel: 1,
         wins: 0,
-        bestStage: 1
+        bestStage: 1,
+        mc: 100,
+        ownedSkins: ["classic"]
       };
       saveDb();
     }
@@ -204,24 +210,142 @@ app.post("/score", (req, res) => {
   u.playerLevel = Math.max(u.playerLevel || 1, 1 + Math.floor(u.xp / 200));
   u.wins = Math.max(u.wins || 0, parseInt(req.body.wins || 0, 10) || 0);
   u.bestStage = Math.max(u.bestStage || 1, Math.min(20, parseInt(req.body.bestStage || 1, 10) || 1));
+  if (req.body.mc !== undefined) {
+    u.mc = Math.max(0, parseInt(req.body.mc || 0, 10) || 0);
+  }
+  if (Array.isArray(req.body.ownedSkins)) {
+    const merged = new Set([...(Array.isArray(u.ownedSkins) ? u.ownedSkins : ["classic"]), ...req.body.ownedSkins.map(String)]);
+    merged.add("classic");
+    u.ownedSkins = Array.from(merged);
+  }
   saveDb();
   res.json({ ok: true, user: publicUser(u) });
 });
 
-// قائمة التصنيفات (أعلى 20 لاعب)
-app.get("/leaderboard", (_req, res) => {
+// ======================================================
+// نظام عملة MC (Motasem Coins) والشحن وشراء السكنات
+// ======================================================
+const MC_CODES = {
+  "MC500": 500,
+  "MC1000": 1000,
+  "MOTASEM2026": 500,
+  "FACTORY7": 300,
+  "LIBYA": 250
+};
+const SKIN_PRICES = {
+  classic: 0,
+  stealth: 150,
+  bio: 200,
+  hazard: 250,
+  cobra: 300,
+  ghost: 500,
+  motasem: 1000
+};
+
+// شحن عملة MC باستخدام كود
+app.post("/mc/redeem", (req, res) => {
+  const token = String(req.body.token || "");
+  const code = String(req.body.code || "").trim().toUpperCase();
+  const email = sessions.get(token);
+  if (!email || !db.users[email]) {
+    return res.status(401).json({ ok: false, error: "سجّل الدخول أولاً" });
+  }
+  const amount = MC_CODES[code];
+  if (!amount) {
+    return res.status(400).json({ ok: false, error: "كود الشحن غير صحيح" });
+  }
+  const u = db.users[email];
+  u.usedMcCodes = Array.isArray(u.usedMcCodes) ? u.usedMcCodes : [];
+  if (u.usedMcCodes.includes(code)) {
+    return res.status(409).json({ ok: false, error: "تم استخدام هذا الكود مسبقاً" });
+  }
+  u.usedMcCodes.push(code);
+  u.mc = (u.mc || 0) + amount;
+  saveDb();
+  res.json({ ok: true, added: amount, user: publicUser(u) });
+});
+
+// شراء سكن بعملة MC
+app.post("/mc/buy-skin", (req, res) => {
+  const token = String(req.body.token || "");
+  const skinId = String(req.body.skin || "").trim().toLowerCase();
+  const email = sessions.get(token);
+  if (!email || !db.users[email]) {
+    return res.status(401).json({ ok: false, error: "سجّل الدخول أولاً" });
+  }
+  if (!(skinId in SKIN_PRICES)) {
+    return res.status(400).json({ ok: false, error: "السكن غير موجود" });
+  }
+  const u = db.users[email];
+  u.ownedSkins = Array.isArray(u.ownedSkins) ? u.ownedSkins : ["classic"];
+  if (u.ownedSkins.includes(skinId)) {
+    return res.json({ ok: true, alreadyOwned: true, user: publicUser(u) });
+  }
+  const price = SKIN_PRICES[skinId];
+  if ((u.mc || 0) < price) {
+    return res.status(400).json({ ok: false, error: `رصيدك غير كافٍ (السعر ${price} MC)` });
+  }
+  u.mc = (u.mc || 0) - price;
+  u.ownedSkins.push(skinId);
+  saveDb();
+  res.json({ ok: true, price, user: publicUser(u) });
+});
+
+// لوحة المطوّر: عرض اللاعبين وشحن عملة MC مباشرة من تطبيق Godot المرافق
+const ADMIN_PIN = process.env.ADMIN_PIN || "motasem2026";
+
+app.post("/admin/users", (req, res) => {
+  const pin = String(req.body.pin || "");
+  if (pin !== ADMIN_PIN) {
+    return res.status(403).json({ ok: false, error: "رمز المطوّر (ADMIN_PIN) غير صحيح" });
+  }
   const list = Object.values(db.users)
     .map(publicUser)
+    .sort((a, b) => (b.mc - a.mc) || (b.xp - a.xp))
+    .slice(0, 100);
+  res.json({ ok: true, users: list });
+});
+
+app.post("/admin/mc/add", (req, res) => {
+  const pin = String(req.body.pin || "");
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const amount = parseInt(req.body.amount || 0, 10) || 0;
+  if (pin !== ADMIN_PIN) {
+    return res.status(403).json({ ok: false, error: "رمز المطوّر (ADMIN_PIN) غير صحيح" });
+  }
+  if (!email || !db.users[email]) {
+    return res.status(404).json({ ok: false, error: "الحساب غير موجود — تأكد من البريد الإلكتروني" });
+  }
+  if (amount <= 0 || amount > 100000) {
+    return res.status(400).json({ ok: false, error: "المبلغ غير صالح (1 إلى 100000)" });
+  }
+  const u = db.users[email];
+  u.mc = (u.mc || 0) + amount;
+  saveDb();
+  res.json({ ok: true, added: amount, user: publicUser(u) });
+});
+
+function getRankTier(xp) {
+  if (xp >= 2500) return "أسطورة FACTORY";
+  if (xp >= 1200) return "ذهبي";
+  if (xp >= 500) return "فضي";
+  return "برونزي";
+}
+
+// قائمة التصنيفات العالمية (أعلى 1000 لاعب + الرتب)
+app.get("/leaderboard", (_req, res) => {
+  const list = Object.values(db.users)
+    .map((u) => ({ ...publicUser(u), rankTier: getRankTier(u.xp || 0) }))
     .sort((a, b) => (b.xp - a.xp) || (b.bestStage - a.bestStage) || (b.wins - a.wins))
-    .slice(0, 20);
+    .slice(0, 1000);
   res.json({ ok: true, leaderboard: list });
 });
 
 // ======================================================
-// WebSocket غرف اللعب الأونلاين (6 لاعبين + 2 ذكاء اصطناعي + تحكم 1 بالذكاء)
+// WebSocket غرف اللعب الأونلاين (12 لاعب + 3 ذكاء اصطناعي + خاين + كلمات سر)
 // ======================================================
-const MAX_PLAYERS = 6;
-const AI_COUNT = 2;
+const MAX_PLAYERS = 12;
+const AI_COUNT = 3;
 const rooms = new Map();
 
 app.get("/rooms", (_req, res) => {
@@ -233,6 +357,8 @@ app.get("/rooms", (_req, res) => {
       maxPlayers: MAX_PLAYERS,
       aiCount: AI_COUNT,
       level: room.level,
+      region: room.region || "ليبيا",
+      hasPassword: !!(room.password && room.password.length > 0),
       aiControlled: !!room.aiControllerId
     });
   }
@@ -265,6 +391,22 @@ function sendLobbyUpdate(roomName) {
   });
 }
 
+function pickTraitorIfReady(roomName) {
+  const room = rooms.get(roomName);
+  if (!room || room.traitorId || room.clients.size < 2) return;
+  const ids = Array.from(room.clients.keys());
+  const chosen = ids[Math.floor(Math.random() * ids.length)];
+  room.traitorId = chosen;
+  const info = room.clients.get(chosen);
+  if (info && info.ws.readyState === WebSocket.OPEN) {
+    info.ws.send(JSON.stringify({
+      type: "traitor",
+      isTraitor: true,
+      text: "سري: أنت الخاين في هذه الجولة! ساعد الروبوتات بدون ما يكشفوك!"
+    }));
+  }
+}
+
 wss.on("connection", (ws) => {
   let clientId = "p_" + Math.floor(Math.random() * 1000000);
   let currentRoom = null;
@@ -281,30 +423,51 @@ wss.on("connection", (ws) => {
       clientName = msg.name || "لاعب";
       currentRoom = (msg.room || "main").trim() || "main";
       const reqLevel = Math.max(1, Math.min(20, parseInt(msg.level || 1, 10) || 1));
+      const reqPass = String(msg.password || "").trim();
+      const reqRegion = String(msg.region || "ليبيا").trim();
 
       if (!rooms.has(currentRoom)) {
-        rooms.set(currentRoom, { level: reqLevel, aiControllerId: "", clients: new Map() });
+        rooms.set(currentRoom, {
+          level: reqLevel,
+          password: reqPass,
+          region: reqRegion,
+          traitorId: "",
+          aiControllerId: "",
+          clients: new Map()
+        });
       }
       const room = rooms.get(currentRoom);
-      if (!room.clients.has(clientId) && room.clients.size >= MAX_PLAYERS) {
-        ws.send(JSON.stringify({ type: "room_full", text: "الغرفة ممتلئة (الحد الأقصى 6 لاعبين)" }));
+      if (room.password && room.password !== reqPass) {
+        ws.send(JSON.stringify({ type: "room_full", text: "كلمة سر الغرفة غير صحيحة" }));
         currentRoom = null;
         return;
       }
-      room.clients.set(clientId, { ws, name: clientName });
+      if (!room.clients.has(clientId) && room.clients.size >= MAX_PLAYERS) {
+        ws.send(JSON.stringify({ type: "room_full", text: "الغرفة ممتلئة (الحد الأقصى 12 لاعب)" }));
+        currentRoom = null;
+        return;
+      }
+      room.clients.set(clientId, { ws, name: clientName, role: String(msg.role || "runner") });
 
       ws.send(JSON.stringify({ type: "level", level: room.level }));
       sendLobbyUpdate(currentRoom);
+      pickTraitorIfReady(currentRoom);
       broadcastToRoom(currentRoom, {
         type: "system",
-        text: `${clientName} دخل الغرفة (${room.clients.size}/${MAX_PLAYERS} — المرحلة ${room.level})`
+        text: `${clientName} دخل الغرفة (${room.clients.size}/${MAX_PLAYERS} — ${room.region})`
       });
     } else if (msg.type === "state" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "state", id: clientId, name: clientName,
         x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0,
-        skin: String(msg.skin || "classic")
+        skin: String(msg.skin || "classic"),
+        role: String(msg.role || "runner")
       }, clientId);
+    } else if (msg.type === "scream" && currentRoom) {
+      broadcastToRoom(currentRoom, {
+        type: "system",
+        text: `صرخة في المنشأة! ${clientName} تعرض للهجوم!`
+      });
     } else if (msg.type === "ai_control" && currentRoom) {
       const room = rooms.get(currentRoom);
       if (!room) return;
@@ -366,6 +529,7 @@ wss.on("connection", (ws) => {
     const room = rooms.get(currentRoom);
     if (room) {
       if (room.aiControllerId === clientId) room.aiControllerId = "";
+      if (room.traitorId === clientId) room.traitorId = "";
       room.clients.delete(clientId);
       broadcastToRoom(currentRoom, { type: "leave", id: clientId });
       broadcastToRoom(currentRoom, { type: "system", text: `${clientName} غادر الغرفة` });
@@ -377,6 +541,6 @@ wss.on("connection", (ws) => {
   ws.on("close", cleanup);
 });
 
-server.listen(PORT, () => {
-  console.log(`FACTORY-7 server running on port ${PORT}`);
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`FACTORY-7 v17 server running on port ${PORT}`);
 });
