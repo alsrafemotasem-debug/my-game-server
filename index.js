@@ -198,7 +198,7 @@ app.get("/auth/callback/google", async (req, res) => {
   if (!clientSecret) {
     return res.status(500).send("<h3>أضف GOOGLE_CLIENT_SECRET في إعدادات Environment على Render أولاً</h3>");
   }
-  const redirectUri = `https://${req.get("host")}/auth/callback/google`;
+  const redirectUri = "https://" + (req.get("host")) + "/auth/callback/google";
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -213,10 +213,10 @@ app.get("/auth/callback/google", async (req, res) => {
     });
     const tokenData = await tokenRes.json();
     if (!tokenData.id_token && !tokenData.access_token) {
-      return res.status(401).send(`<h3>فشل التحقق من حساب Google: ${tokenData.error_description || tokenData.error || ""}</h3>`);
+      return res.status(401).send("<h3>فشل التحقق من حساب Google: " + (tokenData.error_description || tokenData.error || "") + "</h3>");
     }
     const tokenToCopy = tokenData.id_token || tokenData.access_token;
-    res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>تم تسجيل الدخول</title><style>body{background:#0b1018;color:#fff;font-family:sans-serif;text-align:center;padding:30px}textarea{width:95%;height:110px;background:#151d2b;color:#6ef;border:1px solid #3af;border-radius:10px;padding:10px}button{background:#e53935;color:#fff;border:0;padding:12px 26px;border-radius:10px;font-size:16px;margin-top:12px}</style></head><body><h2>تم تسجيل الدخول بنجاح بحساب Google!</h2><p>انسخ هذا الرمز والصقه داخل خانة Token في اللعبة:</p><textarea id="t" readonly>${tokenToCopy}</textarea><br><button onclick="navigator.clipboard.writeText(document.getElementById('t').value);this.innerText='تم النسخ! ارجع للعبة'">نسخ الرمز</button></body></html>`);
+    res.send("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>تم تسجيل الدخول</title><style>body{background:#0b1018;color:#fff;font-family:sans-serif;text-align:center;padding:30px}textarea{width:95%;height:110px;background:#151d2b;color:#6ef;border:1px solid #3af;border-radius:10px;padding:10px}button{background:#e53935;color:#fff;border:0;padding:12px 26px;border-radius:10px;font-size:16px;margin-top:12px}</style></head><body><h2>تم تسجيل الدخول بنجاح بحساب Google!</h2><p>انسخ هذا الرمز والصقه داخل خانة Token في اللعبة:</p><textarea id=\"t\" readonly>" + (tokenToCopy) + "</textarea><br><button onclick=\"navigator.clipboard.writeText(document.getElementById('t').value);this.innerText='تم النسخ! ارجع للعبة'\">نسخ الرمز</button></body></html>");
   } catch {
     res.status(500).send("<h3>حدث خطأ أثناء الاتصال بـ Google</h3>");
   }
@@ -306,7 +306,7 @@ app.post("/mc/buy-skin", (req, res) => {
   }
   const price = SKIN_PRICES[skinId];
   if ((u.mc || 0) < price) {
-    return res.status(400).json({ ok: false, error: `رصيدك غير كافٍ (السعر ${price} MC)` });
+    return res.status(400).json({ ok: false, error: "رصيدك غير كافٍ (السعر " + (price) + " MC)" });
   }
   u.mc = (u.mc || 0) - price;
   u.ownedSkins.push(skinId);
@@ -478,7 +478,7 @@ wss.on("connection", (ws) => {
       pickTraitorIfReady(currentRoom);
       broadcastToRoom(currentRoom, {
         type: "system",
-        text: `${clientName} دخل الغرفة (${room.clients.size}/${MAX_PLAYERS} — ${room.region})`
+        text: (clientName) + " دخل الغرفة (" + (room.clients.size) + "/" + (MAX_PLAYERS) + " — " + (room.region) + ")"
       });
     } else if (msg.type === "state" && currentRoom) {
       broadcastToRoom(currentRoom, {
@@ -505,7 +505,7 @@ wss.on("connection", (ws) => {
     } else if (msg.type === "scream" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "system",
-        text: `صرخة في المنشأة! ${clientName} تعرض للهجوم!`
+        text: "صرخة في المنشأة! " + (clientName) + " تعرض للهجوم!"
       });
     } else if (msg.type === "ai_control" && currentRoom) {
       const room = rooms.get(currentRoom);
@@ -517,7 +517,7 @@ wss.on("connection", (ws) => {
           sendLobbyUpdate(currentRoom);
           broadcastToRoom(currentRoom, {
             type: "system",
-            text: `${clientName} يتحكم الآن بأحد روبوتات الذكاء الاصطناعي!`
+            text: (clientName) + " يتحكم الآن بأحد روبوتات الذكاء الاصطناعي!"
           });
         } else {
           ws.send(JSON.stringify({
@@ -530,7 +530,7 @@ wss.on("connection", (ws) => {
         sendLobbyUpdate(currentRoom);
         broadcastToRoom(currentRoom, {
           type: "system",
-          text: `${clientName} ترك التحكم بالذكاء الاصطناعي`
+          text: (clientName) + " ترك التحكم بالذكاء الاصطناعي"
         });
       }
     } else if (msg.type === "ai_state" && currentRoom) {
@@ -556,7 +556,7 @@ wss.on("connection", (ws) => {
       if (room) {
         room.level = Math.max(1, Math.min(20, parseInt(msg.level || 1, 10) || 1));
         broadcastToRoom(currentRoom, { type: "level", level: room.level }, clientId);
-        broadcastToRoom(currentRoom, { type: "system", text: `تم الانتقال إلى المرحلة ${room.level}` });
+        broadcastToRoom(currentRoom, { type: "system", text: "تم الانتقال إلى المرحلة " + (room.level) });
       }
     } else if (msg.type === "leave") {
       cleanup();
@@ -571,7 +571,7 @@ wss.on("connection", (ws) => {
       if (room.traitorId === clientId) room.traitorId = "";
       room.clients.delete(clientId);
       broadcastToRoom(currentRoom, { type: "leave", id: clientId });
-      broadcastToRoom(currentRoom, { type: "system", text: `${clientName} غادر الغرفة` });
+      broadcastToRoom(currentRoom, { type: "system", text: (clientName) + " غادر الغرفة" });
       sendLobbyUpdate(currentRoom);
       if (room.clients.size === 0) rooms.delete(currentRoom);
     }
