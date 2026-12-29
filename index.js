@@ -1,4 +1,3 @@
-```javascript
 const express = require("express");
 const http = require("http");
 const WebSocket = require("ws");
@@ -584,4 +583,3 @@ server.on("error", (err) => console.error("Server error:", err));
 server.listen(PORT, "0.0.0.0", () => {
   console.log("FACTORY-7 server running on port " + PORT);
 });
-```
