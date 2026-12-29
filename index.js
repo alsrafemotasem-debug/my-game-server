@@ -482,9 +482,16 @@ wss.on("connection", (ws) => {
     } else if (msg.type === "state" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "state", id: clientId, name: clientName,
-        x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0,
+        x: msg.x || 0, y: msg.y || 0, z: msg.z || 0, ry: msg.ry || 0, rx: msg.rx || 0,
         skin: String(msg.skin || "classic"),
         role: String(msg.role || "runner")
+      }, clientId);
+    } else if (msg.type === "door" && currentRoom) {
+      broadcastToRoom(currentRoom, {
+        type: "door",
+        id: clientId,
+        name: String(msg.name || ""),
+        open: Boolean(msg.open)
       }, clientId);
     } else if (msg.type === "hit" && currentRoom) {
       broadcastToRoom(currentRoom, {
