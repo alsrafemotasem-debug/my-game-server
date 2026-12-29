@@ -1,3 +1,4 @@
+```javascript
 const express = require("express");
 const http = require("http");
 const WebSocket = require("ws");
@@ -7,6 +8,13 @@ const path = require("path");
 
 const app = express();
 app.use(express.json());
+
+
+app.post("/auth/google-quick", (req, res) => {
+  const { name = "لاعب", deviceId = "" } = req.body || {};
+  const uid = "g_" + (deviceId || name).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 24);
+  res.json({ ok: true, user: { id: uid, name, level: 1, xp: 0, mc: 100 } });
+});
 
 const PORT = process.env.PORT || 3000;
 const DB_FILE = path.join(__dirname, "accounts.json");
@@ -163,6 +171,8 @@ app.post("/auth/oauth", async (req, res) => {
   }
 });
 
+// تحديث XP ومستوى اللاعب ونتائجه
+
 // صفحة الرجوع الحقيقية لـ Google OAuth (تقرأ المفاتيح من Render Environment Variables فقط)
 app.get("/auth/callback/google", async (req, res) => {
   const code = String(req.query.code || "");
@@ -289,6 +299,7 @@ app.post("/mc/buy-skin", (req, res) => {
   saveDb();
   res.json({ ok: true, price, user: publicUser(u) });
 });
+
 
 // لوحة المطوّر: عرض اللاعبين وشحن عملة MC مباشرة من تطبيق Godot المرافق
 const ADMIN_PIN = process.env.ADMIN_PIN || "motasem2026";
@@ -462,6 +473,13 @@ wss.on("connection", (ws) => {
         skin: String(msg.skin || "classic"),
         role: String(msg.role || "runner")
       }, clientId);
+    } else if (msg.type === "hit" && currentRoom) {
+      broadcastToRoom(currentRoom, {
+        type: "hit",
+        id: clientId,
+        targetId: String(msg.targetId || ""),
+        damage: parseInt(msg.damage || 25, 10) || 25
+      }, clientId);
     } else if (msg.type === "laser" && currentRoom) {
       broadcastToRoom(currentRoom, {
         type: "laser",
@@ -551,3 +569,4 @@ wss.on("connection", (ws) => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`FACTORY-7 v17 server running on port ${PORT}`);
 });
+```
