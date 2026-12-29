@@ -143,13 +143,13 @@ app.post("/auth/oauth", async (req, res) => {
   try {
     let profile = null;
     if (provider === "google") {
-      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(accessToken)}`);
+      const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(accessToken));
       if (r.ok) {
         const d = await r.json();
         profile = { email: d.email, username: d.name || (d.email || "GooglePlayer").split("@")[0] };
       } else {
-        const r2 = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo`, {
-          headers: { Authorization: `Bearer ${accessToken}` }
+        const r2 = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: "Bearer " + accessToken }
         });
         if (r2.ok) {
           const d = await r2.json();
@@ -582,6 +582,6 @@ wss.on("connection", (ws) => {
 
 server.on("error", (err) => console.error("Server error:", err));
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`FACTORY-7 v17 server running on port ${PORT}`);
+  console.log("FACTORY-7 server running on port " + PORT);
 });
 ```
