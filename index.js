@@ -367,7 +367,7 @@ app.get("/leaderboard", (_req, res) => {
 // ======================================================
 // WebSocket غرف اللعب الأونلاين (12 لاعب + 3 ذكاء اصطناعي + خاين + كلمات سر)
 // ======================================================
-const MAX_PLAYERS = 12;
+const MAX_PLAYERS = 6;
 const AI_COUNT = 3;
 const rooms = new Map();
 
@@ -466,7 +466,7 @@ wss.on("connection", (ws) => {
         return;
       }
       if (!room.clients.has(clientId) && room.clients.size >= MAX_PLAYERS) {
-        ws.send(JSON.stringify({ type: "room_full", text: "الغرفة ممتلئة (الحد الأقصى 12 لاعب)" }));
+        ws.send(JSON.stringify({ type: "room_full", text: "الغرفة ممتلئة (الحد الأقصى " + MAX_PLAYERS + " لاعبين)" }));
         currentRoom = null;
         return;
       }
