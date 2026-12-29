@@ -10,10 +10,24 @@ const app = express();
 app.use(express.json());
 
 
+app.use((req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+app.get("/health", (_req, res) => {
+  res.status(200).json({ ok: true, status: "healthy" });
+});
+
 app.post("/auth/google-quick", (req, res) => {
-  const { name = "لاعب", deviceId = "" } = req.body || {};
-  const uid = "g_" + (deviceId || name).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 24);
-  res.json({ ok: true, user: { id: uid, name, level: 1, xp: 0, mc: 100 } });
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const name = String(body.name || "لاعب").slice(0, 32);
+  const rawId = String(body.deviceId || name || Date.now());
+  const uid = "g_" + rawId.replace(/[^a-zA-Z0-9_]/g, "").slice(0, 24);
+  res.json({ ok: true, user: { id: uid, name, username: name, level: 1, playerLevel: 1, xp: 0, mc: 100 } });
 });
 
 const PORT = process.env.PORT || 3000;
@@ -566,6 +580,7 @@ wss.on("connection", (ws) => {
   ws.on("close", cleanup);
 });
 
+server.on("error", (err) => console.error("Server error:", err));
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`FACTORY-7 v17 server running on port ${PORT}`);
 });
